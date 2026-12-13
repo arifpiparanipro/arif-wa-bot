@@ -1,0 +1,23 @@
+[
+  {
+    "slotLabel": "IMMEDIATE_TEST",
+    "sentCount": 2,
+    "phones": [
+      "917698384889",
+      "918401384889"
+    ],
+    "at": "2026-12-13T15:55:34.977Z"
+  },
+  {
+    "slotLabel": "IMMEDIATE_TEST",
+    "sentCount": 0,
+    "phones": [],
+    "at": "2026-12-13T15:57:18.194Z"
+  },
+  {
+    "slotLabel": "IMMEDIATE_TEST",
+    "sentCount": 0,
+    "phones": [],
+    "at": "2026-12-13T15:58:35.201Z"
+  }
+]
