@@ -1,14 +1,15 @@
 ﻿import http from "http";
 import fs from "fs";
 import path from "path";
-import { startBot, sendInteractiveCard } from "./index.js";
+import QRCode from "qrcode";
+import { startBot, sendInteractiveCard, getLatestQr } from "./index.js";
 import { extractDailyLeads } from "./extractLeads.js";
 const PORT = process.env.PORT || 4020;
 const LEADS_FILE = path.resolve("./leads.json");
 const SENT_LOG_FILE = path.resolve("./data_arif/sent_batches.json");
 const PHOTO_PATH = path.resolve("./photo.jpg");
-const SCHEDULE_HOURS = [9, 13, 17, 21]; // 9:00 AM, 1:00 PM, 5:00 PM, 9:00 PM
-const PER_CATEGORY_PER_SLOT = 3; // 3 kirana + 3 job + 3 student = 9 per slot
+const SCHEDULE_HOURS = [9, 13, 17, 21];
+const PER_CATEGORY_PER_SLOT = 3;
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -85,17 +86,49 @@ export async function runSlotBatch(sock, slotLabel = "MANUAL") {
 }
 function startHealthServer() {
   http
-    .createServer((req, res) => {
-      res.setHeader("Content-Type", "application/json; charset=utf-8");
+    .createServer(async (req, res) => {
       if (req.url === "/health") {
+        res.setHeader("Content-Type", "application/json; charset=utf-8");
         res.writeHead(200);
         return res.end(JSON.stringify({ ok: true, service: "arif-wa-worker", botReady }));
       }
+      if (req.url === "/qr") {
+        const qr = typeof getLatestQr === "function" ? getLatestQr() : null;
+        res.setHeader("Content-Type", "text/html; charset=utf-8");
+        res.writeHead(200);
+        if (botReady) {
+          return res.end(
+            `<!doctype html><html><body style="font-family:sans-serif;text-align:center;padding:40px;">
+              <h2>WhatsApp Connected: Arif Piparani (919316409290)</h2>
+              <p>Bot ready hai. Ab QR scan karne ki zaroorat nahi hai.</p>
+            </body></html>`
+          );
+        }
+        if (!qr) {
+          return res.end(
+            `<!doctype html><html><head><meta http-equiv="refresh" content="4"></head>
+            <body style="font-family:sans-serif;text-align:center;padding:40px;">
+              <h2>QR generate ho raha hai...</h2>
+              <p>Page har 4 second mein automatically refresh hoga.</p>
+            </body></html>`
+          );
+        }
+        const dataUrl = await QRCode.toDataURL(qr, { width: 320, margin: 2 });
+        return res.end(
+          `<!doctype html><html><head><meta http-equiv="refresh" content="15"></head>
+          <body style="font-family:sans-serif;text-align:center;padding:30px;">
+            <h2>Arif Piparani (919316409290) - Scan QR</h2>
+            <img src="${dataUrl}" alt="WhatsApp QR Code" style="border:8px solid #111;border-radius:12px;" />
+            <p>WhatsApp -> Linked Devices -> Link a Device se scan karein.</p>
+          </body></html>`
+        );
+      }
+      res.setHeader("Content-Type", "application/json; charset=utf-8");
       res.writeHead(404);
       res.end(JSON.stringify({ ok: false }));
     })
     .listen(PORT, () => {
-      console.log(`🟢 Arif WA Worker health server on port ${PORT}`);
+      console.log(`🟢 Arif WA Worker HTTP server on port ${PORT}`);
     });
 }
 function startClockWatcher(sock) {
