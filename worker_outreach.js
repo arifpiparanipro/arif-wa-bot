@@ -8,8 +8,8 @@ const PORT = process.env.PORT || 4020;
 const LEADS_FILE = path.resolve("./leads.json");
 const SENT_LOG_FILE = path.resolve("./data_arif/sent_batches.json");
 const PHOTO_PATH = path.resolve("./photo.jpg");
-const SCHEDULE_HOURS = [9, 13, 17, 21];
-const PER_CATEGORY_PER_SLOT = 3;
+const SCHEDULE_HOURS_IST = [9, 13, 17, 21]; // 9:00 AM, 1:00 PM, 5:00 PM, 9:00 PM IST
+const PER_CATEGORY_PER_SLOT = 3; // 3 kirana + 3 job + 3 student = 9 per slot
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -26,6 +26,25 @@ function readJson(file, fallback) {
 }
 function writeJson(file, data) {
   fs.writeFileSync(file, JSON.stringify(data, null, 2), "utf8");
+}
+function getIstTimeParts() {
+  const now = new Date();
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(now);
+  const map = Object.fromEntries(parts.map((p) => [p.type, p.value]));
+  return {
+    dateKey: `${map.year}-${map.month}-${map.day}-${map.hour}`,
+    hour: Number(map.hour),
+    minute: Number(map.minute),
+    formatted: `${map.year}-${map.month}-${map.day} ${map.hour}:${map.minute} IST`,
+  };
 }
 function pickSlotBatch(allLeads) {
   const buckets = {
@@ -87,12 +106,22 @@ export async function runSlotBatch(sock, slotLabel = "MANUAL") {
 function startHealthServer() {
   http
     .createServer(async (req, res) => {
-      if (req.url === "/health") {
+      const cleanUrl = (req.url || "/").split("?")[0];
+      if (cleanUrl === "/health" || cleanUrl === "/ping") {
+        const ist = getIstTimeParts();
         res.setHeader("Content-Type", "application/json; charset=utf-8");
         res.writeHead(200);
-        return res.end(JSON.stringify({ ok: true, service: "arif-wa-worker", botReady }));
+        return res.end(
+          JSON.stringify({
+            ok: true,
+            service: "arif-wa-worker",
+            owner: "Arif Piparani",
+            botReady,
+            istTime: ist.formatted,
+          })
+        );
       }
-      if (req.url === "/qr") {
+      if (cleanUrl === "/qr") {
         const qr = typeof getLatestQr === "function" ? getLatestQr() : null;
         res.setHeader("Content-Type", "text/html; charset=utf-8");
         res.writeHead(200);
@@ -134,16 +163,17 @@ function startHealthServer() {
 function startClockWatcher(sock) {
   let lastTriggeredKey = "";
   setInterval(async () => {
-    const now = new Date();
-    const hour = now.getHours();
-    const minute = now.getMinutes();
-    const dayKey = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}-${hour}`;
-    if (SCHEDULE_HOURS.includes(hour) && minute === 0 && lastTriggeredKey !== dayKey) {
-      lastTriggeredKey = dayKey;
-      await runSlotBatch(sock, `SLOT_${String(hour).padStart(2, "0")}:00`);
+    const ist = getIstTimeParts();
+    if (
+      SCHEDULE_HOURS_IST.includes(ist.hour) &&
+      ist.minute === 0 &&
+      lastTriggeredKey !== ist.dateKey
+    ) {
+      lastTriggeredKey = ist.dateKey;
+      await runSlotBatch(sock, `IST_SLOT_${String(ist.hour).padStart(2, "0")}:00`);
     }
-  }, 30 * 1000);
-  console.log("🕒 4-Slot Scheduler active (9:00 AM, 1:00 PM, 5:00 PM, 9:00 PM).");
+  }, 20 * 1000);
+  console.log("🕒 IST 4-Slot Scheduler active (09:00, 13:00, 17:00, 21:00 IST).");
 }
 async function main() {
   startHealthServer();
